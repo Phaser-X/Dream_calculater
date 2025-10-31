@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dream Come True % — Calculator</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#4f46e5;--muted:#9aa4b2;--glass: rgba(255,255,255,0.04)}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:linear-gradient(180deg,#071029 0%, #081126 100%);color:#e6eef6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .wrap{width:100%;max-width:720px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));border-radius:14px;padding:28px;box-shadow:0 8px 30px rgba(3,7,18,0.7);border:1px solid rgba(255,255,255,0.03)}
+    h1{margin:0 0 4px;font-size:20px}
+    p.lead{margin:0 0 20px;color:var(--muted)}
+    .row{display:flex;gap:12px;align-items:center}
+    input[type="text"]{flex:1;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);background:var(--card);color:inherit;font-size:15px}
+    button{background:linear-gradient(90deg,var(--accent), #7c3aed);border:none;color:white;padding:10px 14px;border-radius:10px;font-weight:600;cursor:pointer}
+    button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+    .result{margin-top:18px;padding:14px;border-radius:10px;background:var(--glass);display:flex;align-items:center;gap:14px}
+    .percent{font-size:34px;font-weight:700}
+    .note{color:var(--muted);font-size:13px}
+    .emojiRow{font-size:22px}
+    .history{margin-top:18px}
+    .history-list{display:flex;flex-wrap:wrap;gap:10px}
+    .chip{background:rgba(255,255,255,0.03);padding:8px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.02);font-size:13px;cursor:pointer}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .controls{display:flex;gap:8px}
+    @media (max-width:520px){.row{flex-direction:column;align-items:stretch}button{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Dream Come True %</h1>
+      <p class="lead">Type any name and calculate the "dream come true" percentage. Once calculated for a name the percent is saved locally and will show the same value next time.</p>
+
+      <div class="row">
+        <input id="nameInput" type="text" placeholder="Enter name (e.g. Alice)" autocomplete="off" />
+        <div style="display:flex;gap:8px">
+          <button id="calcBtn">Calculate</button>
+          <button id="clearBtn" class="secondary">Clear All</button>
+        </div>
+      </div>
+
+      <div id="result" class="result" aria-live="polite" style="display:none">
+        <div style="flex:1">
+          <div class="percent" id="percentText">0%</div>
+          <div class="note" id="nameShown">for ""</div>
+          <div class="emojiRow" id="emojiRow" aria-hidden="false"></div>
+          <div class="note" id="emojiLabel" style="margin-top:6px"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button id="copyBtn" class="secondary">Copy</button>
+        </div>
+      </div>
+
+      <div class="history">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Saved names</strong>
+          <div class="note">Click a name to re-show its percent</div>
+        </div>
+        <div id="historyList" class="history-list" style="margin-top:10px">
+          <!-- chips inserted here -->
+        </div>
+      </div>
+
+      <footer>
+        Calculation logic: deterministic hash of the name -> 0–100%. Stored in browser <code>localStorage</code> as a normalized-name → {displayName, percent} mapping.
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // Storage key
+    const STORAGE_KEY = 'dream_percentages_v1';
+
+    // Load and save helpers
+    function loadStore(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      }catch(e){
+        return {};
+      }
+    }
+    function saveStore(obj){
+      try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(obj)); }catch(e){}
+    }
+
+    // Normalize a name (key)
+    function normalizeName(name){
+      return String(name).trim().toLowerCase();
+    }
+
+    // Deterministic hash -> percent (0-100)
+    function computePercent(name){
+      const s = String(name).trim().toLowerCase();
+      if(!s) return 0;
+      let h = 2166136261 >>> 0; // FNV offset basis
+      for(let i=0;i<s.length;i++){
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0; // FNV prime
+      }
+      return h % 101; // 0..100
+    }
+
+    // Emoji logic
+    // For every 10% (i.e., floor(pct/10)) we show one emoji (capped at 10).
+    // Low pct -> roast emojis. High pct -> appreciation emojis.
+    function emojiForPercent(pct){
+      // decide the emoji set and label
+      if(pct >= 90) return {emoji: '🗿', label: 'Legendary!'}; // special top
+      if(pct >= 70) return {emoji: '😎', label: 'Awesome!'};
+      if(pct >= 50) return {emoji: '🙂', label: 'Nice!'};
+      if(pct >= 30) return {emoji: '😬', label: 'Could be better'};
+      // low
+      if(pct >= 10) return {emoji: '🤣', label: "Ouch"};
+      return {emoji: '🤡', label: 'Roasted!'};
+    }
+
+    // UI elements
+    const nameInput = document.getElementById('nameInput');
+    const calcBtn = document.getElementById('calcBtn');
+    const result = document.getElementById('result');
+    const percentText = document.getElementById('percentText');
+    const nameShown = document.getElementById('nameShown');
+    const historyList = document.getElementById('historyList');
+    const clearBtn = document.getElementById('clearBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const emojiRow = document.getElementById('emojiRow');
+    const emojiLabel = document.getElementById('emojiLabel');
+
+    // store format:
+    // { normalizedKey: { name: displayName, pct: number }, ... }
+    let store = loadStore();
+
+    function renderHistory(){
+      historyList.innerHTML = '';
+      const entries = Object.entries(store);
+      if(entries.length === 0){
+        historyList.innerHTML = '<div class="note">No saved names yet.</div>';
+        return;
+      }
+      // sort by percent desc
+      entries.sort((a,b) => b[1].pct - a[1].pct);
+      for(const [normKey, obj] of entries){
+        const chip = document.createElement('button');
+        chip.className = 'chip';
+        chip.type = 'button';
+        chip.textContent = `${obj.name} — ${obj.pct}%`;
+        chip.title = 'Click to show';
+        chip.addEventListener('click', ()=> showResultFor(normKey));
+        historyList.appendChild(chip);
+      }
+    }
+
+    function renderEmojis(pct){
+      const count = Math.min(10, Math.floor(pct / 10)); // 0..10
+      const {emoji, label} = emojiForPercent(pct);
+      // repeat emoji count times; if count is 0 show single roast emoji for clarity
+      if(count <= 0){
+        emojiRow.textContent = emoji;
+      } else {
+        emojiRow.textContent = emoji.repeat(count);
+      }
+      emojiLabel.textContent = label;
+    }
+
+    function showResultFor(normKey){
+      const obj = store[normKey];
+      if(!obj) return;
+      percentText.textContent = obj.pct + '%';
+      nameShown.textContent = `for "${obj.name}"`;
+      result.style.display = 'flex';
+      nameInput.value = obj.name;
+      renderEmojis(obj.pct);
+    }
+
+    function calculateAndSave(){
+      const raw = nameInput.value || '';
+      const displayName = raw.trim();
+      if(!displayName){
+        alert('Please enter a name.');
+        nameInput.focus();
+        return;
+      }
+      const norm = normalizeName(displayName);
+      if(store.hasOwnProperty(norm)){
+        // already stored: show existing percent
+        showResultFor(norm);
+        return;
+      }
+      const pct = computePercent(displayName);
+      store[norm] = { name: displayName, pct: pct };
+      saveStore(store);
+      renderHistory();
+      showResultFor(norm);
+    }
+
+    // event wiring
+    calcBtn.addEventListener('click', calculateAndSave);
+    nameInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') calculateAndSave(); });
+
+    clearBtn.addEventListener('click', () => {
+      if(!confirm('Clear all saved names and percentages?')) return;
+      store = {};
+      saveStore(store);
+      renderHistory();
+      result.style.display = 'none';
+      nameInput.value = '';
+    });
+
+    copyBtn.addEventListener('click', () => {
+      const t = percentText.textContent + ' ' + nameShown.textContent + ' ' + emojiRow.textContent;
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(t).then(()=>{ alert('Copied to clipboard') }).catch(()=>{ alert('Copy failed') });
+      }else{
+        // fallback
+        const ta = document.createElement('textarea');
+        ta.value = t;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); alert('Copied to clipboard'); } catch(e){ alert('Copy failed'); }
+        ta.remove();
+      }
+    });
+
+    // initial render
+    renderHistory();
+  </script>
+</body>
+</html>
